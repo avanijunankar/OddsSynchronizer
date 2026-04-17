@@ -6,22 +6,40 @@ import { io } from "socket.io-client";
 export default function OddsDisplay() {
   const [odds, setOdds] = useState("0.00");
   const [trend, setTrend] = useState(""); // 'up', 'down', or ''
+  const [mounted, setMounted] = useState(false);
+  const [connected, setConnected] = useState(false);
+  
   const prevOddsRef = useRef(null);
   const socketRef = useRef(null);
+  const trendTimerRef = useRef(null);
 
   useEffect(() => {
+    setMounted(true);
+    
     // Connect to the separate Socket.io server
-    socketRef.current = io("http://localhost:3001");
+    socketRef.current = io("http://localhost:3001", {
+      transports: ["websocket"], // Use websocket for better performance and reliability
+      reconnectionAttempts: 5,
+    });
 
     socketRef.current.on("connect", () => {
       console.log("Connected to odds server");
+      setConnected(true);
+    });
+
+    socketRef.current.on("disconnect", () => {
+      setConnected(false);
     });
 
     socketRef.current.on("odds-update", (newOdds) => {
+      // Logic to determine trend
       if (prevOddsRef.current !== null) {
-        if (parseFloat(newOdds) > parseFloat(prevOddsRef.current)) {
+        const prev = parseFloat(prevOddsRef.current);
+        const current = parseFloat(newOdds);
+        
+        if (current > prev) {
           setTrend("up");
-        } else if (parseFloat(newOdds) < parseFloat(prevOddsRef.current)) {
+        } else if (current < prev) {
           setTrend("down");
         }
       }
@@ -29,34 +47,59 @@ export default function OddsDisplay() {
       setOdds(newOdds);
       prevOddsRef.current = newOdds;
 
-      // Reset trend after animation completes
-      const timer = setTimeout(() => {
-        setTrend("");
-      }, 1000);
+      // Clear existing timer if a new update arrives fast
+      if (trendTimerRef.current) {
+        clearTimeout(trendTimerRef.current);
+      }
 
-      return () => clearTimeout(timer);
+      // Reset trend after animation completes
+      trendTimerRef.current = setTimeout(() => {
+        setTrend("");
+        trendTimerRef.current = null;
+      }, 1000);
     });
 
     return () => {
       if (socketRef.current) {
         socketRef.current.disconnect();
-        console.log("Socket disconnected");
+      }
+      if (trendTimerRef.current) {
+        clearTimeout(trendTimerRef.current);
       }
     };
   }, []);
 
+  // Avoid hydration mismatch by not rendering dynamic content on server
+  if (!mounted) {
+    return (
+      <div className="odds-container">
+        <div className="odds-card">
+          <h2 className="odds-title">Live Match Odds</h2>
+          <div className="odds-value">
+            <span className="odds-symbol">×</span>
+            --.--
+          </div>
+          <div className="odds-status">
+            <span className="trend-text">Initializing...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="odds-container">
-      <div className="odds-card">
+      <div className="odds-card" style={{ opacity: connected ? 1 : 0.7 }}>
         <h2 className="odds-title">Live Match Odds</h2>
-        <div className={`odds-value ${trend}`}>
+        <div className={`odds-value ${trend} ${!connected ? 'disconnected' : ''}`}>
           <span className="odds-symbol">×</span>
-          {odds}
+          {connected ? odds : "0.00"}
         </div>
         <div className="odds-status">
-          {trend === "up" && <span className="trend-text up">Odds Rising ↑</span>}
-          {trend === "down" && <span className="trend-text down">Odds Falling ↓</span>}
-          {!trend && <span className="trend-text">Updating Live...</span>}
+          {!connected && <span className="trend-text">Reconnecting...</span>}
+          {connected && trend === "up" && <span className="trend-text up">Odds Rising ↑</span>}
+          {connected && trend === "down" && <span className="trend-text down">Odds Falling ↓</span>}
+          {connected && !trend && <span className="trend-text">Updating Live...</span>}
         </div>
       </div>
 

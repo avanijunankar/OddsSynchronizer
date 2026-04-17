@@ -9,29 +9,31 @@ const io = new Server(server, {
   }
 });
 
+// Global state for synchronization
+let currentOdds = (Math.random() * 5 + 1.1).toFixed(2);
+
+// Single global interval for all clients
+setInterval(() => {
+  const change = (Math.random() * 0.4 - 0.2);
+  let nextOdds = (parseFloat(currentOdds) + change);
+  
+  if (nextOdds < 1.01) nextOdds = 1.01;
+  
+  currentOdds = nextOdds.toFixed(2);
+  
+  // Broadcast to EVERYONE at the same time
+  io.emit("odds-update", currentOdds);
+  console.log(`[GLOBAL] Broadcasted odds: ${currentOdds}`);
+}, 3000);
+
 io.on("connection", (socket) => {
   console.log("Client connected:", socket.id);
 
-  // Initial odds
-  let currentOdds = (Math.random() * 5 + 1.1).toFixed(2);
+  // Send the current global state immediately to the new client
   socket.emit("odds-update", currentOdds);
-
-  const interval = setInterval(() => {
-    // Randomly fluctuate odds
-    const change = (Math.random() * 0.4 - 0.2); // fluctuation between -0.2 and 0.2
-    let nextOdds = (parseFloat(currentOdds) + change);
-    
-    // Keep it above 1.01
-    if (nextOdds < 1.01) nextOdds = 1.01;
-    
-    currentOdds = nextOdds.toFixed(2);
-    socket.emit("odds-update", currentOdds);
-    console.log(`Emitted new odds for ${socket.id}: ${currentOdds}`);
-  }, 3000);
 
   socket.on("disconnect", () => {
     console.log("Client disconnected:", socket.id);
-    clearInterval(interval);
   });
 });
 
